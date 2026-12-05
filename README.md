@@ -89,6 +89,8 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
+> **Nota (Windows PowerShell):** Caso o Windows bloqueie a ativação do ambiente virtual, execute `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` e rode `.venv\Scripts\Activate.ps1` novamente.
+
 ### Etapa 4: Configurar os Parâmetros de Conexão (`.env`)
 
 Crie uma cópia do arquivo `.env.example` na raiz do projeto com o nome **`.env`** e preencha com as credenciais da sua instância local do PostgreSQL:
