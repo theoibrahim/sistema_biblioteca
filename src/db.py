@@ -9,7 +9,6 @@ from psycopg2.extras import RealDictCursor
 def carregar_env(caminho_env=".env"):
     """Carrega variáveis de um arquivo .env caso exista na raiz do projeto."""
     if not os.path.exists(caminho_env):
-        # Tenta localizar o .env um nível acima (caso execute de dentro de src/)
         caminho_pai = os.path.join("..", caminho_env)
         if os.path.exists(caminho_pai):
             caminho_env = caminho_pai
@@ -43,6 +42,42 @@ def conectar():
     )
 
 
+def sincronizar_status_atrasos(cur, id_usuario: int = None):
+    """RN01/RN05: Bloqueia automaticamente usuários ATIVOS com empréstimos ativos em atraso."""
+    if id_usuario is not None:
+        cur.execute(
+            """
+            UPDATE Usuario
+            SET status_usuario = 'BLOQUEADO'
+            WHERE id_usuario = %s
+              AND status_usuario = 'ATIVO'
+              AND EXISTS (
+                  SELECT 1
+                  FROM Emprestimo
+                  WHERE id_usuario = Usuario.id_usuario
+                    AND data_devolucao IS NULL
+                    AND data_prazo < CURRENT_DATE
+              );
+            """,
+            (id_usuario,),
+        )
+    else:
+        cur.execute(
+            """
+            UPDATE Usuario
+            SET status_usuario = 'BLOQUEADO'
+            WHERE status_usuario = 'ATIVO'
+              AND EXISTS (
+                  SELECT 1
+                  FROM Emprestimo
+                  WHERE id_usuario = Usuario.id_usuario
+                    AND data_devolucao IS NULL
+                    AND data_prazo < CURRENT_DATE
+              );
+            """
+        )
+
+
 # ----------------------------------------------------------------------------
 # UC02 / RF06: AUTENTICAÇÃO E USUÁRIOS
 # ----------------------------------------------------------------------------
@@ -61,7 +96,13 @@ def autenticar_usuario(email: str, senha: str):
             return None, "E-mail ou senha inválidos."
         if usuario["status_usuario"] == "INATIVO":
             return None, "Cadastro INATIVO. Procure o balcão da biblioteca."
-        # Perfil determinado pelo domínio institucional da biblioteca
+
+        # Atualiza para BLOQUEADO caso possua empréstimo em atraso
+        sincronizar_status_atrasos(cur, usuario["id_usuario"])
+        if cur.rowcount > 0:
+            usuario["status_usuario"] = "BLOQUEADO"
+        conn.commit()
+
         usuario["perfil"] = (
             "BIBLIOTECARIO"
             if usuario["email"].endswith("@biblioteca.br")
@@ -85,13 +126,16 @@ def cadastrar_usuario(nome: str, email: str, senha: str, status_usuario: str = "
 
 
 def listar_usuarios():
-    sql = """
-        SELECT id_usuario, nome, email, status_usuario
-        FROM Usuario
-        ORDER BY id_usuario;
-    """
     with conectar() as conn, conn.cursor() as cur:
-        cur.execute(sql)
+        sincronizar_status_atrasos(cur)
+        conn.commit()
+        cur.execute(
+            """
+            SELECT id_usuario, nome, email, status_usuario
+            FROM Usuario
+            ORDER BY id_usuario;
+            """
+        )
         return cur.fetchall()
 
 
@@ -311,7 +355,9 @@ def atualizar_exemplar(id_exemplar: int, condicao: str, status_exemplar: str):
 # ----------------------------------------------------------------------------
 
 def validar_elegibilidade_usuario(cur, id_usuario: int):
-    """RN01: Usuário deve estar ATIVO e sem multas pendentes (data_pagamento IS NULL)."""
+    """RN01: Usuário deve estar ATIVO, sem empréstimos em atraso e sem multas pendentes."""
+    sincronizar_status_atrasos(cur, id_usuario)
+
     cur.execute(
         "SELECT id_usuario, nome, status_usuario FROM Usuario WHERE id_usuario = %s;",
         (id_usuario,),
@@ -319,6 +365,24 @@ def validar_elegibilidade_usuario(cur, id_usuario: int):
     usuario = cur.fetchone()
     if not usuario:
         return False, "Usuário não encontrado."
+
+    cur.execute(
+        """
+        SELECT COUNT(*) AS qtd_atrasados
+        FROM Emprestimo
+        WHERE id_usuario = %s
+          AND data_devolucao IS NULL
+          AND data_prazo < CURRENT_DATE;
+        """,
+        (id_usuario,),
+    )
+    qtd_atrasados = cur.fetchone()["qtd_atrasados"]
+    if qtd_atrasados > 0:
+        return False, (
+            f"Operação negada (RN01): usuário possui {qtd_atrasados} empréstimo(s) "
+            f"em atraso (status atualizado para '{usuario['status_usuario']}')."
+        )
+
     if usuario["status_usuario"] != "ATIVO":
         return False, f"Operação negada (RN01): status do usuário é '{usuario['status_usuario']}'."
 
@@ -342,10 +406,10 @@ def registrar_emprestimo(id_usuario: int, id_exemplar: int):
     with conectar() as conn:
         try:
             with conn.cursor() as cur:
-                # RN01: Elegibilidade do usuário
+                # RN01: Elegibilidade do usuário (e bloqueio automático se houver atraso)
                 elegivel, msg = validar_elegibilidade_usuario(cur, id_usuario)
                 if not elegivel:
-                    conn.rollback()
+                    conn.commit()
                     return False, msg
 
                 # RN03: Limite de 3 empréstimos simultâneos
@@ -423,7 +487,6 @@ def renovar_emprestimo(id_emprestimo: int, id_usuario_solicitante: int = None):
                     conn.rollback()
                     return False, "Empréstimo não encontrado."
 
-                # Se for um Leitor solicitando, garante que o empréstimo pertence a ele
                 if id_usuario_solicitante is not None and emp["id_usuario"] != id_usuario_solicitante:
                     conn.rollback()
                     return False, "Acesso negado: este empréstimo pertence a outro usuário."
@@ -432,10 +495,10 @@ def renovar_emprestimo(id_emprestimo: int, id_usuario_solicitante: int = None):
                     conn.rollback()
                     return False, "Operação negada: este empréstimo já foi encerrado."
 
-                # RN01: Usuário ativo e sem multas
+                # RN01: Usuário ativo, sem empréstimos atrasados e sem multas
                 elegivel, msg = validar_elegibilidade_usuario(cur, emp["id_usuario"])
                 if not elegivel:
-                    conn.rollback()
+                    conn.commit()
                     return False, msg
 
                 # RN04: Máximo 2 renovações e não pode estar atrasado
@@ -492,7 +555,6 @@ def registrar_devolucao(id_emprestimo: int):
 
                 hoje = date.today()
 
-                # Atualiza empréstimo e libera exemplar
                 cur.execute(
                     "UPDATE Emprestimo SET data_devolucao = %s WHERE id_emprestimo = %s;",
                     (hoje, id_emprestimo),
@@ -527,6 +589,9 @@ def registrar_devolucao(id_emprestimo: int):
                         f"Multa #{id_multa} gerada no valor de R$ {valor_multa:.2f} e usuário BLOQUEADO."
                     )
 
+                # Garante bloqueio caso o usuário ainda possua outro empréstimo vencido
+                sincronizar_status_atrasos(cur, emp["id_usuario"])
+
             conn.commit()
             return True, "Devolução registrada dentro do prazo! Exemplar novamente DISPONIVEL."
         except Exception as exc:
@@ -535,7 +600,7 @@ def registrar_devolucao(id_emprestimo: int):
 
 
 def registrar_pagamento_multa(id_multa: int):
-    """UC09 / RF10: Quita multa e aplica RN06 (desbloqueio se não houver outras pendências)."""
+    """UC09 / RF10: Quita multa e aplica RN06 (desbloqueia somente sem multas nem atrasos)."""
     with conectar() as conn:
         try:
             with conn.cursor() as cur:
@@ -563,7 +628,7 @@ def registrar_pagamento_multa(id_multa: int):
                     (hoje, id_multa),
                 )
 
-                # RN06: Verifica se restam outras multas pendentes para o usuário
+                # RN06: Verifica se restam outras multas pendentes ou empréstimos em atraso
                 cur.execute(
                     """
                     SELECT COUNT(*) AS pendentes
@@ -574,8 +639,20 @@ def registrar_pagamento_multa(id_multa: int):
                     (multa["id_usuario"],),
                 )
                 pendentes = cur.fetchone()["pendentes"]
-                msg_extra = ""
-                if pendentes == 0:
+
+                cur.execute(
+                    """
+                    SELECT COUNT(*) AS atrasados
+                    FROM Emprestimo
+                    WHERE id_usuario = %s
+                      AND data_devolucao IS NULL
+                      AND data_prazo < CURRENT_DATE;
+                    """,
+                    (multa["id_usuario"],),
+                )
+                atrasados = cur.fetchone()["atrasados"]
+
+                if pendentes == 0 and atrasados == 0:
                     cur.execute(
                         """
                         UPDATE Usuario
@@ -585,8 +662,15 @@ def registrar_pagamento_multa(id_multa: int):
                         (multa["id_usuario"],),
                     )
                     msg_extra = " Usuário reativado para 'ATIVO' (RN06)."
+                elif pendentes > 0 and atrasados > 0:
+                    msg_extra = (
+                        f" Usuário permanece 'BLOQUEADO' pois ainda possui {pendentes} multa(s) "
+                        f"pendente(s) e {atrasados} empréstimo(s) em atraso."
+                    )
+                elif pendentes > 0:
+                    msg_extra = f" Usuário permanece 'BLOQUEADO' pois ainda possui {pendentes} multa(s) pendente(s)."
                 else:
-                    msg_extra = f" Usuário ainda possui {pendentes} multa(s) pendente(s)."
+                    msg_extra = f" Usuário permanece 'BLOQUEADO' pois possui {atrasados} empréstimo(s) em atraso (RN01/RN06)."
 
             conn.commit()
             return True, f"Pagamento da multa #{id_multa} (R$ {multa['valor']:.2f}) registrado.{msg_extra}"

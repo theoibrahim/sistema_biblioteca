@@ -1,3 +1,4 @@
+from datetime import date
 import getpass
 import psycopg2
 import db
@@ -58,11 +59,12 @@ def tela_minhas_pendencias(usuario):
         print("Nenhum empréstimo registrado.")
     else:
         for e in emprestimos:
-            status = (
-                f"Devolvido em {e['data_devolucao'].strftime('%d/%m/%Y')}"
-                if e["data_devolucao"]
-                else f"ATIVO (Prazo: {e['data_prazo'].strftime('%d/%m/%Y')})"
-            )
+            if e["data_devolucao"]:
+                status = f"Devolvido em {e['data_devolucao'].strftime('%d/%m/%Y')}"
+            elif e["data_prazo"] < date.today():
+                status = f"ATRASADO (Prazo vencido em {e['data_prazo'].strftime('%d/%m/%Y')})"
+            else:
+                status = f"ATIVO (Prazo: {e['data_prazo'].strftime('%d/%m/%Y')})"
             print(
                 f"  #{e['id_emprestimo']} | Exemplar {e['id_exemplar']} - {e['livro']} | "
                 f"Renovações: {e['renovacoes']}/2 | {status}"

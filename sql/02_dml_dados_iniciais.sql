@@ -51,7 +51,7 @@ INSERT INTO Exemplar (id_livro, condicao, status_exemplar) VALUES
 INSERT INTO Usuario (nome, email, senha, status_usuario) VALUES
     ('Bibliotecário Administrador', 'admin@biblioteca.br', '8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92', 'ATIVO'),
     ('Bruno Gomes', 'bruno@ufscar.br', '8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92', 'ATIVO'),
-    ('José Augusto', 'jose@ufscar.br', '8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92', 'ATIVO'),
+    ('José Augusto', 'jose@ufscar.br', '8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92', 'BLOQUEADO'),
     ('Theo Ibrahim', 'theo@ufscar.br', '8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92', 'BLOQUEADO');
 
 -- Senha padrão de todos os usuários de teste: 123456

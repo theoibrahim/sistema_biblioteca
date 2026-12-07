@@ -127,12 +127,35 @@ O script `02_dml_dados_iniciais.sql` cadastra previamente quatro usuários (todo
 | :--- | :--- | :--- | :--- |
 | **Bibliotecário** | `admin@biblioteca.br` | `123456` | Acesso completo: gestão de acervo/usuários, registro de empréstimos, devoluções e baixa de multas. |
 | **Leitor (`ATIVO`)** | `bruno@ufscar.br` | `123456` | Possui o **Empréstimo #1** ativo dentro do prazo (permite testar consulta e renovação `UC04`). |
-| **Leitor (`ATIVO`)** | `jose@ufscar.br` | `123456` | Possui o **Empréstimo #2** atrasado há 4 dias (ao devolver pelo Bibliotecário, gera multa de **R$ 8,00** e bloqueia o usuário conforme `RN05`). |
+| **Leitor (`BLOQUEADO`)** | `jose@ufscar.br` | `123456` | Possui o **Empréstimo #2** atrasado há 4 dias (impedido de pegar livros pela `RN01`; ao devolver pelo Bibliotecário, gera multa de **R$ 8,00** e continua bloqueado conforme `RN05`). |
 | **Leitor (`BLOQUEADO`)** | `theo@ufscar.br` | `123456` | Possui a **Multa #1** pendente no valor de **R$ 6,00** (impedido de pegar livros pela `RN01`; ao quitar pelo Bibliotecário, retorna a `ATIVO` pela `RN06`). |
 
-### Sequência Sugerida para Validação Rápida
-1. **Login como Leitor (`bruno@estudante.ufscar.br`):** Consultar o acervo (`Opção 1`), verificar empréstimos (`Opção 2`) e renovar o Empréstimo `#1` (`Opção 3`).
-2. **Login como Bibliotecário (`admin@biblioteca.br`):**
-   * Registrar um novo empréstimo (`Opção 2`) para o usuário `#2` (Bruno) utilizando um exemplar disponível (ex.: Exemplar `#1`).
-   * Registrar a devolução (`Opção 4`) do Empréstimo `#2` (José) e observar a geração automática da multa por atraso e o bloqueio cadastral.
-   * Registrar o pagamento (`Opção 5`) da Multa `#1` (Theo) e confirmar a reativação automática do usuário na listagem (`Opção 7`).
+### Roteiro Prático de Demonstração (Passo a Passo)
+
+**Cenário Base:** O leitor **José Augusto (`ID = 3`)** deseja pegar emprestado o livro *"Cálculo Vol. 1"* (James Stewart), mas possui um empréstimo com **4 dias de atraso**, encontrando-se automaticamente com status **`BLOQUEADO`**.
+
+#### 1. Consulta ao Acervo na Conta do Leitor (José)
+1. Faça login como **José** (`jose@ufscar.br` / senha: `123456`).
+2. Selecione **`1 - Consultar Acervo (UC01)`** e escolha **`2 - Buscar por Título`**.
+3. Pesquise pelo termo **`cálculo 1`** (ou **`cálculo`**) e verifique a disponibilidade da obra (Exemplar **`ID = 9`**).
+4. Selecione **`0 - Sair (Logout)`**.
+
+#### 2. Bloqueio Preventivo (`RN01`), Regularização (`RN05`/`RN06`) e Empréstimo (`UC06`)
+1. Faça login como **Bibliotecário** (`admin@biblioteca.br` / senha: `123456`).
+2. **Tentativa de empréstimo bloqueada:** Acesse **`2 - Registrar Empréstimo (UC06)`**, informe o ID do Usuário **`3`** (José) e o ID do Exemplar **`9`** (*Cálculo Vol. 1*). Confirme que o sistema **recusa a operação** devido ao status `BLOQUEADO` e ao empréstimo em atraso (`RN01`).
+3. **Devolução e pagamento da multa:**
+   * Acesse **`4 - Registrar Devolução (UC07 / UC08)`** e registre a devolução do **Empréstimo #2** (em atraso), observando a geração automática da multa (`RN05`).
+   * Acesse **`5 - Registrar Pagamento de Multa (UC09)`** e quite a multa gerada para José, confirmando a reativação automática do usuário para **`ATIVO`** (`RN06`).
+4. **Efetivação do empréstimo:** Retorne a **`2 - Registrar Empréstimo (UC06)`**, informe novamente Usuário **`ID = 3`** e Exemplar **`ID = 9`**, e confirme que o empréstimo é concluído com sucesso.
+
+#### 3. Cadastro de Nova Obra, Exemplar, Leitor e Empréstimo (Conta Admin)
+Ainda conectado como **Bibliotecário** (`admin@biblioteca.br`):
+1. **Cadastrar Categoria, Autor, Livro e Exemplar (`6 - Gerenciar Acervo e Exemplares`):**
+   * Na opção **`1 - Categorias`**, cadastre (`C`) a categoria **`Literatura Estrangeira`** (caso ainda não exista) e anote seu ID.
+   * Na opção **`2 - Autores`**, cadastre (`C`) o autor **`Machado de Assis`** (caso ainda não exista) e anote seu ID.
+   * Na opção **`3 - Livros`**, cadastre (`C`) o livro: Título **`O Alienista`**, Edição **`2`**, vinculando a categoria **`Literatura Estrangeira`** e o autor **`Machado de Assis`**.
+   * Na opção **`4 - Exemplares`**, cadastre (`C`) um exemplar para o livro **`O Alienista`** com condição **`NOVO`** (anote o ID do exemplar criado).
+2. **Cadastrar Novo Leitor (`7 - Gerenciar Usuários`):**
+   * Selecione **`1 - Cadastrar novo usuário`**, informe o nome **`Pedro Javaroni`**, e-mail **`pedro@ufscar.br`** e defina uma senha (o cadastro é criado automaticamente com status **`ATIVO`**; anote o ID gerado).
+3. **Realizar Empréstimo para o Novo Leitor:**
+   * Acesse **`2 - Registrar Empréstimo (UC06)`**, informe o ID de **Pedro Javaroni** e o ID do exemplar **`NOVO`** de ***O Alienista***, confirmando o registro bem-sucedido do empréstimo no PostgreSQL.
