@@ -137,7 +137,7 @@ O script `02_dml_dados_iniciais.sql` cadastra previamente quatro usuários (todo
 #### 1. Consulta ao Acervo na Conta do Leitor (José)
 1. Faça login como **José** (`jose@ufscar.br` / senha: `123456`).
 2. Selecione **`1 - Consultar Acervo (UC01)`** e escolha **`2 - Buscar por Título`**.
-3. Pesquise pelo termo **`cálculo 1`** (ou **`cálculo`**) e verifique a disponibilidade da obra (Exemplar **`ID = 9`**).
+3. Pesquise pelo termo **`cálculo`** e verifique a disponibilidade da obra (Exemplar **`ID = 9`**).
 4. Selecione **`0 - Sair (Logout)`**.
 
 #### 2. Bloqueio Preventivo (`RN01`), Regularização (`RN05`/`RN06`) e Empréstimo (`UC06`)
